@@ -37,7 +37,7 @@ Start a song and press **F7**. The editor pauses the instrumental and vocals whi
 | `F1` / `F2` | Select previous / next event |
 | `Page Up` / `Page Down` | Increase / decrease selected value |
 | `Shift + Page Up/Down` | Increase / decrease selected event duration |
-| `[` / `]` | Move selected event earlier / later by ¼ beat |
+| `,` / `.` | Move selected event earlier / later by ¼ beat |
 | `T` | Cycle target: both, player, opponent |
 | `Q` | Cycle lane: all, 0, 1, 2, 3 |
 | `H` | Cycle easing function |
