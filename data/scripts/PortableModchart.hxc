@@ -774,6 +774,7 @@ class PortableModchart extends Module
       record.baseScaleX * (1 + getTrackValue("scaleX", target, lane, beat)),
       record.baseScaleY * (1 + getTrackValue("scaleY", target, lane, beat))
     );
+    sprite.updateHitbox();
     sprite.alpha = record.baseAlpha * Math.max(0, Math.min(1, 1 + getTrackValue("alpha", target, lane, beat)));
   }
 }
