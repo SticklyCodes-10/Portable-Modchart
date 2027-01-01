@@ -40,6 +40,7 @@ class PortableModchart extends Module
   public function onSongStart(event:ScriptEvent):Void
   {
     closeEditor(false);
+    restoreAllVisuals();
     trackedNotes = [];
     trackedReceptors = [];
     loadedSong = "";
@@ -49,6 +50,7 @@ class PortableModchart extends Module
   public function onSongEnd(event:ScriptEvent):Void
   {
     closeEditor(false);
+    restoreAllVisuals();
     trackedNotes = [];
     trackedReceptors = [];
     loadedSong = "";
@@ -120,6 +122,7 @@ class PortableModchart extends Module
   public function onDestroy(event:ScriptEvent):Void
   {
     closeEditor(false);
+    restoreAllVisuals();
     trackedNotes = [];
     trackedReceptors = [];
   }
@@ -151,6 +154,7 @@ class PortableModchart extends Module
     if (songId == "" || songId == loadedSong) return;
 
     closeEditor(false);
+    restoreAllVisuals();
     trackedNotes = [];
     trackedReceptors = [];
     loadedSong = songId;
@@ -212,6 +216,17 @@ class PortableModchart extends Module
     restoreVisual(record.sprite, record.baseX, record.baseAngle, record.baseScaleX, record.baseScaleY, record.baseAlpha);
     restoreVisual(record.holdSprite, record.holdBaseX, record.holdBaseAngle, record.holdBaseScaleX, record.holdBaseScaleY,
       record.holdBaseAlpha);
+  }
+
+  function restoreAllVisuals():Void
+  {
+    for (record in trackedNotes) restoreNoteRecord(record);
+
+    for (record in trackedReceptors)
+    {
+      restoreVisual(record.sprite, record.baseX, record.baseAngle, record.baseScaleX, record.baseScaleY, record.baseAlpha);
+      if (record.sprite != null) record.sprite.y = record.baseY;
+    }
   }
 
   function noteTargetMatches(target:String, side:Int):Bool
