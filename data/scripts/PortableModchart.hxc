@@ -38,6 +38,7 @@ class PortableModchart extends Module
   var statusTimer:Float = 0;
   var songEnded:Bool = false;
   var nextOrder:Int = 0;
+  var previousDisableKeys:Bool = false;
 
   public function onSongStart(event:ScriptEvent):Void
   {
@@ -568,6 +569,8 @@ class PortableModchart extends Module
     if (state == null) return;
 
     editorOpen = true;
+    previousDisableKeys = state.disableKeys;
+    state.disableKeys = true;
 
     if (FlxG.sound.music != null) FlxG.sound.music.pause();
     if (state.vocals != null) state.vocals.pause();
@@ -609,10 +612,14 @@ class PortableModchart extends Module
     var wasOpen:Bool = editorOpen;
     editorOpen = false;
 
-    if (resumeAudio && wasOpen && state != null)
+    if (wasOpen && state != null)
     {
-      if (FlxG.sound.music != null) FlxG.sound.music.resume();
-      if (state.vocals != null) state.vocals.resume();
+      state.disableKeys = previousDisableKeys;
+      if (resumeAudio)
+      {
+        if (FlxG.sound.music != null) FlxG.sound.music.resume();
+        if (state.vocals != null) state.vocals.resume();
+      }
     }
   }
 
