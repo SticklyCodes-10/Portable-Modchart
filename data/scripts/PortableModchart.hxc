@@ -75,7 +75,8 @@ class PortableModchart extends Module
     var oldIndex:Int = findNoteRecord(note);
     if (oldIndex >= 0)
     {
-      restoreNoteRecord(trackedNotes[oldIndex]);
+      // The renderer has already assigned this pooled sprite to its new note.
+      // Drop the old snapshot without restoring its previous screen position.
       trackedNotes.splice(oldIndex, 1);
     }
 
