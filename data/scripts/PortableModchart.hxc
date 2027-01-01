@@ -60,6 +60,12 @@ class PortableModchart extends Module
   {
     var note = event.note;
     if (note == null || note.noteData == null) return;
+    trackNoteSprite(note, Std.int(note.noteData.data / 4));
+  }
+
+  function trackNoteSprite(note:Dynamic, side:Int):Void
+  {
+    if (note == null || note.noteData == null) return;
 
     // A pooled sprite may be reused by the game. Restore its previous values
     // before capturing a fresh baseline for the new note.
@@ -70,10 +76,8 @@ class PortableModchart extends Module
       trackedNotes.splice(oldIndex, 1);
     }
 
-    var side:Int = Std.int(note.noteData.data / 4);
     var lane:Int = note.noteData.data % 4;
     var hold = note.holdNoteSprite;
-
     var record:Dynamic = {
       sprite: note,
       side: side,
@@ -647,6 +651,17 @@ class PortableModchart extends Module
 
   function applyRuntimeModifiers(state:Dynamic, beat:Float):Void
   {
+    // Capture notes which were already visible before SONG_START. The game
+    // can spawn countdown notes before the song-start callback fires.
+    for (note in state.playerStrumline.notes.members)
+    {
+      if (note != null && note.alive && findNoteRecord(note) < 0) trackNoteSprite(note, 0);
+    }
+    for (note in state.opponentStrumline.notes.members)
+    {
+      if (note != null && note.alive && findNoteRecord(note) < 0) trackNoteSprite(note, 1);
+    }
+
     var index:Int = trackedNotes.length - 1;
     while (index >= 0)
     {
