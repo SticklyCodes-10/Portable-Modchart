@@ -27,7 +27,7 @@ No Haxe, HaxeFlixel, source build, or manual changes to Funkin are required. Thi
 
 ## Open the editor
 
-Start a song and press **F7**. The editor pauses the instrumental and vocals while it is open. Press **F7** again to close it and resume playback.
+Start a song and press **F7**. The editor pauses the instrumental and vocals and temporarily disables gameplay key input while it is open. Press **F7** again to close it, restore the previous input setting, and resume playback.
 
 | Key | Action |
 |---|---|
