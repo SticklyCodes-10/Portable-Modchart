@@ -37,6 +37,7 @@ class PortableModchart extends Module
   var statusMessage:String = "Ready";
   var statusTimer:Float = 0;
   var songEnded:Bool = false;
+  var nextOrder:Int = 0;
 
   public function onSongStart(event:ScriptEvent):Void
   {
@@ -85,12 +86,14 @@ class PortableModchart extends Module
       side: side,
       lane: lane,
       baseX: note.x,
+      baseY: note.y,
       baseAngle: note.angle,
       baseScaleX: note.scale.x,
       baseScaleY: note.scale.y,
       baseAlpha: note.alpha,
       holdSprite: hold,
       holdBaseX: hold == null ? 0 : hold.x,
+      holdBaseY: hold == null ? 0 : hold.y,
       holdBaseAngle: hold == null ? 0 : hold.angle,
       holdBaseScaleX: hold == null ? 1 : hold.scale.x,
       holdBaseScaleY: hold == null ? 1 : hold.scale.y,
@@ -164,6 +167,7 @@ class PortableModchart extends Module
     trackedNotes = [];
     trackedReceptors = [];
     loadedSong = songId;
+    nextOrder = 0;
     chart = makeEmptyChart(songId);
     selectedIndex = -1;
 
@@ -220,8 +224,10 @@ class PortableModchart extends Module
   {
     if (record == null) return;
     restoreVisual(record.sprite, record.baseX, record.baseAngle, record.baseScaleX, record.baseScaleY, record.baseAlpha);
+    if (record.sprite != null) record.sprite.y = record.baseY;
     restoreVisual(record.holdSprite, record.holdBaseX, record.holdBaseAngle, record.holdBaseScaleX, record.holdBaseScaleY,
       record.holdBaseAlpha);
+    if (record.holdSprite != null) record.holdSprite.y = record.holdBaseY;
   }
 
   function restoreAllVisuals():Void
@@ -233,14 +239,6 @@ class PortableModchart extends Module
       restoreVisual(record.sprite, record.baseX, record.baseAngle, record.baseScaleX, record.baseScaleY, record.baseAlpha);
       if (record.sprite != null) record.sprite.y = record.baseY;
     }
-  }
-
-  function noteTargetMatches(target:String, side:Int):Bool
-  {
-    if (target == "both") return true;
-    if (target == "player" && side == 0) return true;
-    if (target == "opponent" && side == 1) return true;
-    return false;
   }
 
   function eventMatches(eventData:Dynamic, property:String, target:String, lane:Int):Bool
@@ -331,10 +329,26 @@ class PortableModchart extends Module
     var selected:Dynamic = null;
     if (selectedIndex >= 0 && selectedIndex < chart.events.length) selected = chart.events[selectedIndex];
 
+    nextOrder = 0;
+    for (item in chart.events)
+    {
+      if (item.order == null)
+      {
+        item.order = nextOrder;
+        nextOrder++;
+      }
+      else if (item.order >= nextOrder)
+      {
+        nextOrder = item.order + 1;
+      }
+    }
+
     chart.events.sort(function(a, b)
     {
       if (a.beat < b.beat) return -1;
       if (a.beat > b.beat) return 1;
+      if (a.order < b.order) return -1;
+      if (a.order > b.order) return 1;
       return 0;
     });
 
@@ -368,9 +382,11 @@ class PortableModchart extends Module
       property: property,
       value: startValue,
       from: startValue,
+      order: nextOrder,
       ease: "quadOut"
     };
 
+    nextOrder++;
     chart.events.push(newEvent);
     selectedIndex = chart.events.length - 1;
     sortEvents();
@@ -709,7 +725,8 @@ class PortableModchart extends Module
 
     sprite.x = record.baseX + getTrackValue("x", target, lane, beat);
     // Strumline.updateNotes recalculates note Y before module onUpdate runs,
-    // so applying this offset here does not accumulate between frames.
+    // so capture its clean position before adding this frame's offset.
+    record.baseY = sprite.y;
     sprite.y += getTrackValue("y", target, lane, beat);
     sprite.angle = record.baseAngle + getTrackValue("angle", target, lane, beat);
     sprite.scale.set(
@@ -721,6 +738,7 @@ class PortableModchart extends Module
     var hold = record.holdSprite;
     if (hold != null && hold.alive)
     {
+      record.holdBaseY = hold.y;
       hold.x = record.holdBaseX + getTrackValue("x", target, lane, beat);
       hold.y += getTrackValue("y", target, lane, beat);
       hold.angle = record.holdBaseAngle + getTrackValue("angle", target, lane, beat);
