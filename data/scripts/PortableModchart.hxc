@@ -447,8 +447,28 @@ class PortableModchart extends Module
 
   function loadChartAgain():Void
   {
-    loadedSong = "";
-    ensureChartLoaded();
+    if (loadedSong == "") return;
+
+    chart = makeEmptyChart(loadedSong);
+    selectedIndex = -1;
+
+    var path:String = chartFilePath();
+    if (FileUtil.pathExists(path))
+    {
+      try
+      {
+        var loaded:Dynamic = Json.parse(FileUtil.readStringFromPath(path));
+        if (loaded != null && loaded.events != null) chart = loaded;
+      }
+      catch (error:Dynamic)
+      {
+        setStatus("Could not reload chart JSON: " + Std.string(error));
+        chart = makeEmptyChart(loadedSong);
+      }
+    }
+
+    if (chart.events == null) chart.events = [];
+    sortEvents();
     setStatus("Reloaded chart from disk");
   }
 
