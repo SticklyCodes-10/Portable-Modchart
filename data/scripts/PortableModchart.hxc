@@ -36,9 +36,11 @@ class PortableModchart extends Module
   var editorText:FlxText = null;
   var statusMessage:String = "Ready";
   var statusTimer:Float = 0;
+  var songEnded:Bool = false;
 
   public function onSongStart(event:ScriptEvent):Void
   {
+    songEnded = false;
     closeEditor(false);
     restoreAllVisuals();
     trackedNotes = [];
@@ -49,11 +51,11 @@ class PortableModchart extends Module
 
   public function onSongEnd(event:ScriptEvent):Void
   {
+    songEnded = true;
     closeEditor(false);
     restoreAllVisuals();
     trackedNotes = [];
     trackedReceptors = [];
-    loadedSong = "";
   }
 
   public function onNoteIncoming(event:NoteScriptEvent):Void
@@ -104,7 +106,7 @@ class PortableModchart extends Module
     if (state == null || state.currentSong == null) return;
 
     ensureChartLoaded();
-    if (chart == null) return;
+    if (chart == null || songEnded) return;
 
     if (FlxG.keys.justPressed.F7)
     {
