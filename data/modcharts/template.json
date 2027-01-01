@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "song": "song-id",
+  "events": [
+    {
+      "beat": 0,
+      "duration": 4,
+      "target": "both",
+      "lane": -1,
+      "property": "x",
+      "value": 80,
+      "ease": "quadOut"
+    },
+    {
+      "beat": 4,
+      "duration": 2,
+      "target": "both",
+      "lane": -1,
+      "property": "x",
+      "value": 0,
+      "ease": "sineOut"
+    }
+  ]
+}
