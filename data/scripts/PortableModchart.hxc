@@ -1,0 +1,669 @@
+import funkin.modding.module.Module;
+import funkin.modding.events.ScriptEvent;
+import funkin.modding.events.ScriptEvent.NoteScriptEvent;
+import funkin.modding.events.ScriptEvent.UpdateScriptEvent;
+import funkin.play.PlayState;
+import funkin.Conductor;
+import funkin.util.FileUtil;
+import flixel.FlxG;
+import flixel.FlxSprite;
+import flixel.text.FlxText;
+import flixel.util.FlxColor;
+import haxe.Json;
+
+/**
+ * Portable Modchart
+ *
+ * An in-game chart editor and runtime modifier player for the official Funkin
+ * Polymod API. This intentionally operates on the stock game's public sprite
+ * and module APIs; it does not inject a replacement playfield renderer.
+ */
+class PortableModchart extends Module
+{
+  var properties:Array<String> = ["x", "y", "angle", "scaleX", "scaleY", "alpha"];
+  var easeNames:Array<String> = ["linear", "quadIn", "quadOut", "quadInOut", "cubeOut", "sineOut"];
+  var targets:Array<String> = ["both", "player", "opponent"];
+  var lanes:Array<Int> = [-1, 0, 1, 2, 3];
+
+  var selectedProperty:Int = 0;
+  var selectedIndex:Int = -1;
+  var chart:Dynamic = null;
+  var loadedSong:String = "";
+  var trackedNotes:Array<Dynamic> = [];
+  var trackedReceptors:Array<Dynamic> = [];
+  var editorOpen:Bool = false;
+  var editorPanel:FlxSprite = null;
+  var editorText:FlxText = null;
+  var statusMessage:String = "Ready";
+  var statusTimer:Float = 0;
+
+  public function onSongStart(event:ScriptEvent):Void
+  {
+    closeEditor(false);
+    trackedNotes = [];
+    trackedReceptors = [];
+    loadedSong = "";
+    ensureChartLoaded();
+  }
+
+  public function onSongEnd(event:ScriptEvent):Void
+  {
+    closeEditor(false);
+    trackedNotes = [];
+    trackedReceptors = [];
+    loadedSong = "";
+  }
+
+  public function onNoteIncoming(event:NoteScriptEvent):Void
+  {
+    var note = event.note;
+    if (note == null || note.noteData == null) return;
+
+    // A pooled sprite may be reused by the game. Restore its previous values
+    // before capturing a fresh baseline for the new note.
+    var oldIndex:Int = findNoteRecord(note);
+    if (oldIndex >= 0)
+    {
+      restoreNoteRecord(trackedNotes[oldIndex]);
+      trackedNotes.splice(oldIndex, 1);
+    }
+
+    var side:Int = Std.int(note.noteData.data / 4);
+    var lane:Int = note.noteData.data % 4;
+    var hold = note.holdNoteSprite;
+
+    var record:Dynamic = {
+      sprite: note,
+      side: side,
+      lane: lane,
+      baseX: note.x,
+      baseAngle: note.angle,
+      baseScaleX: note.scale.x,
+      baseScaleY: note.scale.y,
+      baseAlpha: note.alpha,
+      holdSprite: hold,
+      holdBaseX: hold == null ? 0 : hold.x,
+      holdBaseAngle: hold == null ? 0 : hold.angle,
+      holdBaseScaleX: hold == null ? 1 : hold.scale.x,
+      holdBaseScaleY: hold == null ? 1 : hold.scale.y,
+      holdBaseAlpha: hold == null ? 1 : hold.alpha
+    };
+
+    trackedNotes.push(record);
+  }
+
+  public function onUpdate(event:UpdateScriptEvent):Void
+  {
+    var state = PlayState.instance;
+    if (state == null || state.currentSong == null) return;
+
+    ensureChartLoaded();
+    if (chart == null) return;
+
+    if (FlxG.keys.justPressed.F7)
+    {
+      if (editorOpen) closeEditor(true); else openEditor();
+    }
+
+    var beat:Float = Conductor.instance.currentBeatTime;
+
+    if (editorOpen)
+    {
+      updateEditorInput(beat);
+      updateEditorText(beat);
+      if (statusTimer > 0) statusTimer -= event.elapsed;
+    }
+
+    applyRuntimeModifiers(state, beat);
+  }
+
+  public function onDestroy(event:ScriptEvent):Void
+  {
+    closeEditor(false);
+    trackedNotes = [];
+    trackedReceptors = [];
+  }
+
+  function currentSongId():String
+  {
+    var state = PlayState.instance;
+    if (state == null || state.currentSong == null) return "";
+    return state.currentSong.id.toLowerCase();
+  }
+
+  function chartFilePath():String
+  {
+    return "mods/Portable-Modchart/data/modcharts/" + loadedSong + ".json";
+  }
+
+  function makeEmptyChart(songId:String):Dynamic
+  {
+    return {
+      version: 1,
+      song: songId,
+      events: []
+    };
+  }
+
+  function ensureChartLoaded():Void
+  {
+    var songId:String = currentSongId();
+    if (songId == "" || songId == loadedSong) return;
+
+    closeEditor(false);
+    trackedNotes = [];
+    trackedReceptors = [];
+    loadedSong = songId;
+    chart = makeEmptyChart(songId);
+    selectedIndex = -1;
+
+    var path:String = chartFilePath();
+    if (FileUtil.pathExists(path))
+    {
+      try
+      {
+        var loaded:Dynamic = Json.parse(FileUtil.readStringFromPath(path));
+        if (loaded != null && loaded.events != null)
+        {
+          chart = loaded;
+          statusMessage = "Loaded " + loaded.events.length + " events";
+        }
+        else
+        {
+          statusMessage = "Chart file had no events array; using an empty chart";
+        }
+      }
+      catch (error:Dynamic)
+      {
+        statusMessage = "Could not read chart JSON: " + Std.string(error);
+        chart = makeEmptyChart(songId);
+      }
+    }
+    else
+    {
+      statusMessage = "No modchart yet; press F7 then A to add an event";
+    }
+
+    if (chart.events == null) chart.events = [];
+    sortEvents();
+  }
+
+  function findNoteRecord(sprite:Dynamic):Int
+  {
+    for (i in 0...trackedNotes.length)
+    {
+      if (trackedNotes[i].sprite == sprite) return i;
+    }
+    return -1;
+  }
+
+  function restoreVisual(sprite:Dynamic, x:Float, angle:Float, scaleX:Float, scaleY:Float, alpha:Float):Void
+  {
+    if (sprite == null) return;
+    sprite.x = x;
+    sprite.angle = angle;
+    sprite.scale.set(scaleX, scaleY);
+    sprite.alpha = alpha;
+  }
+
+  function restoreNoteRecord(record:Dynamic):Void
+  {
+    if (record == null) return;
+    restoreVisual(record.sprite, record.baseX, record.baseAngle, record.baseScaleX, record.baseScaleY, record.baseAlpha);
+    restoreVisual(record.holdSprite, record.holdBaseX, record.holdBaseAngle, record.holdBaseScaleX, record.holdBaseScaleY,
+      record.holdBaseAlpha);
+  }
+
+  function noteTargetMatches(target:String, side:Int):Bool
+  {
+    if (target == "both") return true;
+    if (target == "player" && side == 0) return true;
+    if (target == "opponent" && side == 1) return true;
+    return false;
+  }
+
+  function eventMatches(eventData:Dynamic, property:String, target:String, lane:Int):Bool
+  {
+    if (eventData.property != property) return false;
+    if (eventData.target != target && eventData.target != "both") return false;
+    if (eventData.lane != -1 && eventData.lane != lane) return false;
+    return true;
+  }
+
+  function easeProgress(easeName:String, value:Float):Float
+  {
+    var p:Float = Math.max(0, Math.min(1, value));
+    if (easeName == "quadIn") return p * p;
+    if (easeName == "quadOut") return 1 - ((1 - p) * (1 - p));
+    if (easeName == "quadInOut")
+    {
+      if (p < 0.5) return 2 * p * p;
+      return 1 - (Math.pow(-2 * p + 2, 2) / 2);
+    }
+    if (easeName == "cubeOut") return 1 - Math.pow(1 - p, 3);
+    if (easeName == "sineOut") return Math.sin((p * Math.PI) / 2);
+    return p;
+  }
+
+  function valueFromEvents(list:Array<Dynamic>, property:String, target:String, lane:Int, beat:Float):Float
+  {
+    var best:Dynamic = null;
+    for (item in list)
+    {
+      if (!eventMatches(item, property, target, lane)) continue;
+      if (item.beat > beat) continue;
+      if (best == null || item.beat >= best.beat) best = item;
+    }
+
+    if (best == null) return 0;
+
+    var fromValue:Float = best.from == null ? 0 : best.from;
+    var toValue:Float = best.value;
+    var duration:Float = best.duration;
+    if (duration <= 0 || beat >= best.beat + duration) return toValue;
+
+    var progress:Float = (beat - best.beat) / duration;
+    progress = easeProgress(best.ease, progress);
+    return fromValue + ((toValue - fromValue) * progress);
+  }
+
+  function getTrackValue(property:String, target:String, lane:Int, beat:Float):Float
+  {
+    if (chart == null || chart.events == null) return 0;
+    return valueFromEvents(chart.events, property, target, lane, beat);
+  }
+
+  function rebuildEventStarts():Void
+  {
+    if (chart == null || chart.events == null) return;
+
+    var previous:Array<Dynamic> = [];
+    for (item in chart.events)
+    {
+      item.from = valueFromEvents(previous, item.property, item.target, item.lane, item.beat);
+      previous.push(item);
+    }
+  }
+
+  function sortEvents():Void
+  {
+    if (chart == null || chart.events == null) return;
+
+    var selected:Dynamic = null;
+    if (selectedIndex >= 0 && selectedIndex < chart.events.length) selected = chart.events[selectedIndex];
+
+    chart.events.sort(function(a, b)
+    {
+      if (a.beat < b.beat) return -1;
+      if (a.beat > b.beat) return 1;
+      return 0;
+    });
+
+    selectedIndex = selected == null ? -1 : chart.events.indexOf(selected);
+    rebuildEventStarts();
+  }
+
+  function addEvent(beat:Float):Void
+  {
+    if (chart == null) return;
+
+    var property:String = properties[selectedProperty];
+    var lane:Int = -1;
+    var startValue:Float = getTrackValue(property, "both", lane, beat);
+    var newEvent:Dynamic = {
+      beat: Math.max(0, Math.round(beat * 4) / 4),
+      duration: 1,
+      target: "both",
+      lane: -1,
+      property: property,
+      value: startValue,
+      from: startValue,
+      ease: "quadOut"
+    };
+
+    chart.events.push(newEvent);
+    selectedIndex = chart.events.length - 1;
+    sortEvents();
+    setStatus("Added " + property + " event");
+  }
+
+  function selectedEvent():Dynamic
+  {
+    if (chart == null || chart.events == null) return null;
+    if (selectedIndex < 0 || selectedIndex >= chart.events.length) return null;
+    return chart.events[selectedIndex];
+  }
+
+  function valueStep(property:String):Float
+  {
+    if (property == "x" || property == "y") return 5;
+    if (property == "angle") return 15;
+    return 0.05;
+  }
+
+  function updateEditorInput(beat:Float):Void
+  {
+    if (FlxG.keys.justPressed.A)
+    {
+      addEvent(beat);
+      return;
+    }
+
+    if (FlxG.keys.justPressed.TAB)
+    {
+      selectedProperty = (selectedProperty + 1) % properties.length;
+    }
+
+    if (FlxG.keys.justPressed.F1 && chart.events.length > 0)
+    {
+      selectedIndex--;
+      if (selectedIndex < 0) selectedIndex = chart.events.length - 1;
+    }
+
+    if (FlxG.keys.justPressed.F2 && chart.events.length > 0)
+    {
+      selectedIndex++;
+      if (selectedIndex >= chart.events.length) selectedIndex = 0;
+    }
+
+    var current:Dynamic = selectedEvent();
+    if (current == null) return;
+
+    if (FlxG.keys.justPressed.PAGEUP)
+    {
+      if (FlxG.keys.pressed.SHIFT)
+      {
+        current.duration = Math.max(0, current.duration + 0.25);
+      }
+      else
+      {
+        current.value += valueStep(current.property);
+      }
+      sortEvents();
+    }
+
+    if (FlxG.keys.justPressed.PAGEDOWN)
+    {
+      if (FlxG.keys.pressed.SHIFT)
+      {
+        current.duration = Math.max(0, current.duration - 0.25);
+      }
+      else
+      {
+        current.value -= valueStep(current.property);
+      }
+      if (current.property == "scaleX" || current.property == "scaleY") current.value = Math.max(-0.95, current.value);
+      if (current.property == "alpha") current.value = Math.max(-1, Math.min(1, current.value));
+      sortEvents();
+    }
+
+    if (FlxG.keys.justPressed.COMMA)
+    {
+      current.beat = Math.max(0, current.beat - 0.25);
+      sortEvents();
+    }
+
+    if (FlxG.keys.justPressed.PERIOD)
+    {
+      current.beat = current.beat + 0.25;
+      sortEvents();
+    }
+
+    if (FlxG.keys.justPressed.T)
+    {
+      var targetIndex:Int = targets.indexOf(current.target);
+      if (targetIndex < 0) targetIndex = 0;
+      current.target = targets[(targetIndex + 1) % targets.length];
+      sortEvents();
+    }
+
+    if (FlxG.keys.justPressed.Q)
+    {
+      var laneIndex:Int = lanes.indexOf(current.lane);
+      if (laneIndex < 0) laneIndex = 0;
+      current.lane = lanes[(laneIndex + 1) % lanes.length];
+      sortEvents();
+    }
+
+    if (FlxG.keys.justPressed.H)
+    {
+      var easeIndex:Int = easeNames.indexOf(current.ease);
+      if (easeIndex < 0) easeIndex = 0;
+      current.ease = easeNames[(easeIndex + 1) % easeNames.length];
+      sortEvents();
+    }
+
+    if (FlxG.keys.justPressed.DELETE)
+    {
+      chart.events.splice(selectedIndex, 1);
+      if (selectedIndex >= chart.events.length) selectedIndex = chart.events.length - 1;
+      rebuildEventStarts();
+      setStatus("Event deleted");
+    }
+
+    if (FlxG.keys.justPressed.S) saveChart();
+    if (FlxG.keys.justPressed.L) loadChartAgain();
+  }
+
+  function loadChartAgain():Void
+  {
+    loadedSong = "";
+    ensureChartLoaded();
+    setStatus("Reloaded chart from disk");
+  }
+
+  function saveChart():Void
+  {
+    if (chart == null || loadedSong == "") return;
+    try
+    {
+      var path:String = chartFilePath();
+      FileUtil.createDirIfNotExists("mods/Portable-Modchart/data/modcharts");
+      if (FileUtil.pathExists(path)) FileUtil.deleteFile(path);
+      FileUtil.writeStringToPath(path, Json.stringify(chart, null, "  "));
+      setStatus("Saved " + chart.events.length + " events");
+    }
+    catch (error:Dynamic)
+    {
+      setStatus("Save failed: " + Std.string(error));
+    }
+  }
+
+  function setStatus(message:String):Void
+  {
+    statusMessage = message;
+    statusTimer = 3;
+  }
+
+  function openEditor():Void
+  {
+    var state = PlayState.instance;
+    if (state == null) return;
+
+    editorOpen = true;
+
+    if (FlxG.sound.music != null) FlxG.sound.music.pause();
+    if (state.vocals != null) state.vocals.pause();
+
+    editorPanel = new FlxSprite(8, 8);
+    editorPanel.makeGraphic(650, 190, FlxColor.BLACK);
+    editorPanel.alpha = 0.86;
+    editorPanel.cameras = [state.camHUD];
+
+    editorText = new FlxText(18, 16, 630, "", 12);
+    editorText.color = FlxColor.WHITE;
+    editorText.cameras = [state.camHUD];
+
+    state.add(editorPanel);
+    state.add(editorText);
+    setStatus("Editor open");
+  }
+
+  function closeEditor(resumeAudio:Bool):Void
+  {
+    var state = PlayState.instance;
+
+    if (state != null)
+    {
+      if (editorPanel != null)
+      {
+        state.remove(editorPanel);
+        editorPanel.destroy();
+      }
+      if (editorText != null)
+      {
+        state.remove(editorText);
+        editorText.destroy();
+      }
+    }
+
+    editorPanel = null;
+    editorText = null;
+    var wasOpen:Bool = editorOpen;
+    editorOpen = false;
+
+    if (resumeAudio && wasOpen && state != null)
+    {
+      if (FlxG.sound.music != null) FlxG.sound.music.resume();
+      if (state.vocals != null) state.vocals.resume();
+    }
+  }
+
+  function updateEditorText(beat:Float):Void
+  {
+    if (!editorOpen || editorText == null) return;
+
+    var current:Dynamic = selectedEvent();
+    var selectedLine:String = "Selected event: none";
+    if (current != null)
+    {
+      selectedLine = "Event " + (selectedIndex + 1) + "/" + chart.events.length
+        + " | beat " + Std.string(current.beat)
+        + " | duration " + Std.string(current.duration)
+        + " | " + current.target
+        + " | lane " + (current.lane == -1 ? "ALL" : Std.string(current.lane))
+        + " | " + current.property
+        + " = " + Std.string(current.value)
+        + " | " + current.ease;
+    }
+
+    var statusLine:String = statusTimer > 0 ? statusMessage : "Ready";
+    editorText.text = "PORTABLE MODCHART  |  " + loadedSong + "\n"
+      + "Beat: " + Std.string(Math.round(beat * 100) / 100) + "  |  Events: " + chart.events.length
+      + "  |  New event property: " + properties[selectedProperty] + "\n"
+      + selectedLine + "\n"
+      + "A add  |  F1/F2 select  |  TAB property  |  PGUP/PGDN value"
+      + "  |  SHIFT+PGUP/PGDN duration\n"
+      + "T target  |  Q lane  |  H easing  |  ,/. move event  |  DEL remove"
+      + "  |  S save  |  L reload  |  F7 close\n"
+      + statusLine;
+  }
+
+  function captureReceptor(sprite:Dynamic, side:Int, lane:Int):Void
+  {
+    if (sprite == null) return;
+
+    for (record in trackedReceptors)
+    {
+      if (record.sprite == sprite) return;
+    }
+
+    trackedReceptors.push({
+      sprite: sprite,
+      side: side,
+      lane: lane,
+      baseX: sprite.x,
+      baseY: sprite.y,
+      baseAngle: sprite.angle,
+      baseScaleX: sprite.scale.x,
+      baseScaleY: sprite.scale.y,
+      baseAlpha: sprite.alpha
+    });
+  }
+
+  function applyRuntimeModifiers(state:Dynamic, beat:Float):Void
+  {
+    var index:Int = trackedNotes.length - 1;
+    while (index >= 0)
+    {
+      var record:Dynamic = trackedNotes[index];
+      var sprite = record.sprite;
+
+      if (sprite == null || !sprite.alive)
+      {
+        restoreNoteRecord(record);
+        trackedNotes.splice(index, 1);
+      }
+      else
+      {
+        applyNoteRecord(record, beat);
+      }
+      index--;
+    }
+
+    for (lane in 0...state.playerStrumline.strumlineNotes.members.length)
+    {
+      captureReceptor(state.playerStrumline.strumlineNotes.members[lane], 0, lane);
+    }
+
+    for (lane in 0...state.opponentStrumline.strumlineNotes.members.length)
+    {
+      captureReceptor(state.opponentStrumline.strumlineNotes.members[lane], 1, lane);
+    }
+
+    for (record in trackedReceptors)
+    {
+      if (record.sprite != null)
+      {
+        applyReceptorRecord(record, beat);
+      }
+    }
+  }
+
+  function applyNoteRecord(record:Dynamic, beat:Float):Void
+  {
+    var sprite = record.sprite;
+    var target:String = record.side == 0 ? "player" : "opponent";
+    var lane:Int = record.lane;
+
+    sprite.x = record.baseX + getTrackValue("x", target, lane, beat);
+    // Strumline.updateNotes recalculates note Y before module onUpdate runs,
+    // so applying this offset here does not accumulate between frames.
+    sprite.y += getTrackValue("y", target, lane, beat);
+    sprite.angle = record.baseAngle + getTrackValue("angle", target, lane, beat);
+    sprite.scale.set(
+      record.baseScaleX * (1 + getTrackValue("scaleX", target, lane, beat)),
+      record.baseScaleY * (1 + getTrackValue("scaleY", target, lane, beat))
+    );
+    sprite.alpha = record.baseAlpha * Math.max(0, Math.min(1, 1 + getTrackValue("alpha", target, lane, beat)));
+
+    var hold = record.holdSprite;
+    if (hold != null && hold.alive)
+    {
+      hold.x = record.holdBaseX + getTrackValue("x", target, lane, beat);
+      hold.y += getTrackValue("y", target, lane, beat);
+      hold.angle = record.holdBaseAngle + getTrackValue("angle", target, lane, beat);
+      hold.scale.set(
+        record.holdBaseScaleX * (1 + getTrackValue("scaleX", target, lane, beat)),
+        record.holdBaseScaleY * (1 + getTrackValue("scaleY", target, lane, beat))
+      );
+      hold.alpha = record.holdBaseAlpha * Math.max(0, Math.min(1, 1 + getTrackValue("alpha", target, lane, beat)));
+    }
+  }
+
+  function applyReceptorRecord(record:Dynamic, beat:Float):Void
+  {
+    var sprite = record.sprite;
+    var target:String = record.side == 0 ? "player" : "opponent";
+    var lane:Int = record.lane;
+
+    sprite.x = record.baseX + getTrackValue("x", target, lane, beat);
+    sprite.y = record.baseY + getTrackValue("y", target, lane, beat);
+    sprite.angle = record.baseAngle + getTrackValue("angle", target, lane, beat);
+    sprite.scale.set(
+      record.baseScaleX * (1 + getTrackValue("scaleX", target, lane, beat)),
+      record.baseScaleY * (1 + getTrackValue("scaleY", target, lane, beat))
+    );
+    sprite.alpha = record.baseAlpha * Math.max(0, Math.min(1, 1 + getTrackValue("alpha", target, lane, beat)));
+  }
+}
