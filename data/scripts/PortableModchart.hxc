@@ -615,7 +615,7 @@ class PortableModchart extends Module
 
     if (wasOpen && state != null)
     {
-      state.disableKeys = previousDisableKeys;
+      state.disableKeys = songEnded ? true : previousDisableKeys;
       if (resumeAudio)
       {
         if (FlxG.sound.music != null) FlxG.sound.music.resume();
