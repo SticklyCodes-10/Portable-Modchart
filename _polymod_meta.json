@@ -1,0 +1,12 @@
+{
+  "title": "Portable Modchart",
+  "description": "An in-game modchart editor and modifier runtime for the official Funkin Polymod API.",
+  "contributors": [
+    {
+      "name": "SticklyCodes-10"
+    }
+  ],
+  "api_version": "0.8.0",
+  "mod_version": "1.0.0",
+  "license": "MIT"
+}
