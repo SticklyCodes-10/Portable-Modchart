@@ -132,7 +132,7 @@ class PortableModchart extends Module
 
   public function onDestroy(event:ScriptEvent):Void
   {
-    closeEditor(false);
+    closeEditor(!songEnded);
     restoreAllVisuals();
     trackedNotes = [];
     trackedReceptors = [];
@@ -219,6 +219,7 @@ class PortableModchart extends Module
     sprite.x = x;
     sprite.angle = angle;
     sprite.scale.set(scaleX, scaleY);
+    sprite.updateHitbox();
     sprite.alpha = alpha;
   }
 
@@ -741,6 +742,7 @@ class PortableModchart extends Module
       record.baseScaleX * (1 + getTrackValue("scaleX", target, lane, beat)),
       record.baseScaleY * (1 + getTrackValue("scaleY", target, lane, beat))
     );
+    sprite.updateHitbox();
     sprite.alpha = record.baseAlpha * Math.max(0, Math.min(1, 1 + getTrackValue("alpha", target, lane, beat)));
 
     var hold = record.holdSprite;
@@ -754,6 +756,7 @@ class PortableModchart extends Module
         record.holdBaseScaleX * (1 + getTrackValue("scaleX", target, lane, beat)),
         record.holdBaseScaleY * (1 + getTrackValue("scaleY", target, lane, beat))
       );
+      hold.updateHitbox();
       hold.alpha = record.holdBaseAlpha * Math.max(0, Math.min(1, 1 + getTrackValue("alpha", target, lane, beat)));
     }
   }
