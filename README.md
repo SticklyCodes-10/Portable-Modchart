@@ -70,6 +70,7 @@ The JSON file is portable: keep it with this mod and share it with the mod folde
 
 - Metadata targets the current official Funkin Polymod API line `>=0.8.0 <0.9.0` (declared as `0.8.0` in the mod manifest).
 - The mod uses the official `Module`, `onNoteIncoming`, and `onUpdate` hooks.
+- The portable editor is a compact keyboard-driven panel, not a pixel-identical recreation of the original timeline UI. It currently exposes six transform tracks: X, Y, angle, scale X, scale Y, and alpha.
 - The chart editor runs during gameplay; it is not a replacement for the official song chart editor.
 - It transforms the stock game's note sprites, sustain sprites and receptors. It does **not** add the original tool's independent 3D playfields, custom sustain mesh renderer, or arbitrary HScript modifier class loader. Those require engine-level renderer changes that a folder-only Polymod mod cannot inject into the stock game.
 - The code has been written against the public source API, but it has not been built or executed inside a Funkin binary in this environment. Treat the first run as a compatibility test and check the game's mod/script log if your build is on a different API revision.
