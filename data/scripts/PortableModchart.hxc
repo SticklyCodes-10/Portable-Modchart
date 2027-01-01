@@ -258,6 +258,15 @@ class PortableModchart extends Module
     if (best == null) return 0;
 
     var fromValue:Float = best.from == null ? 0 : best.from;
+    if (target == "player" && best.fromPlayer != null && lane >= 0 && lane < best.fromPlayer.length)
+    {
+      fromValue = best.fromPlayer[lane];
+    }
+    if (target == "opponent" && best.fromOpponent != null && lane >= 0 && lane < best.fromOpponent.length)
+    {
+      fromValue = best.fromOpponent[lane];
+    }
+
     var toValue:Float = best.value;
     var duration:Float = best.duration;
     if (duration <= 0 || beat >= best.beat + duration) return toValue;
@@ -280,7 +289,16 @@ class PortableModchart extends Module
     var previous:Array<Dynamic> = [];
     for (item in chart.events)
     {
-      item.from = valueFromEvents(previous, item.property, item.target, item.lane, item.beat);
+      // A global target/lane event can inherit different active values on each
+      // side and lane. Keep those starting values separately to avoid jumps.
+      item.fromPlayer = [];
+      item.fromOpponent = [];
+      for (lane in 0...4)
+      {
+        item.fromPlayer.push(valueFromEvents(previous, item.property, "player", lane, item.beat));
+        item.fromOpponent.push(valueFromEvents(previous, item.property, "opponent", lane, item.beat));
+      }
+      item.from = item.fromPlayer[0];
       previous.push(item);
     }
   }
@@ -309,7 +327,18 @@ class PortableModchart extends Module
 
     var property:String = properties[selectedProperty];
     var lane:Int = -1;
-    var startValue:Float = getTrackValue(property, "both", lane, beat);
+    var startValue:Float = 0;
+    var samples:Int = 0;
+    for (target in ["player", "opponent"])
+    {
+      for (targetLane in 0...4)
+      {
+        startValue += getTrackValue(property, target, targetLane, beat);
+        samples++;
+      }
+    }
+    if (samples > 0) startValue /= samples;
+
     var newEvent:Dynamic = {
       beat: Math.max(0, Math.round(beat * 4) / 4),
       duration: 1,
